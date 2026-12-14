@@ -8,35 +8,30 @@ app = Flask(__name__)
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 CHAT_ID = os.getenv("CHAT_ID")
 
-
 @app.route("/")
 def home():
     return render_template("index.html")
 
 
-@app.route("/upload", methods=["POST"])
-def upload():
-
-    if "photo" not in request.files:
-        return jsonify({"error": "لم يتم اختيار صورة"}), 400
-
-    photo = request.files["photo"]
-
+def send_to_telegram(endpoint, field, file, default_name, mime):
     if not BOT_TOKEN or not CHAT_ID:
         return jsonify({"error": "إعدادات Telegram غير مكتملة"}), 500
 
+    if not file or not file.filename:
+        return jsonify({"error": "لم يتم اختيار الملف"}), 400
+
     try:
         response = requests.post(
-            f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto",
+            f"https://api.telegram.org/bot{BOT_TOKEN}/{endpoint}",
             data={"chat_id": CHAT_ID},
             files={
-                "photo": (
-                    photo.filename or "photo.jpg",
-                    photo.stream,
-                    photo.mimetype or "image/jpeg"
+                field: (
+                    file.filename or default_name,
+                    file.stream,
+                    file.mimetype or mime
                 )
             },
-            timeout=30
+            timeout=60
         )
 
         result = response.json()
@@ -44,10 +39,28 @@ def upload():
         if response.ok and result.get("ok"):
             return jsonify({"success": True})
 
-        return jsonify({"error": "تعذر إرسال الصورة"}), 500
+        return jsonify({"error": "تعذر إرسال الملف"}), 500
 
-    except requests.RequestException:
+    except (requests.RequestException, ValueError):
         return jsonify({"error": "حدث خطأ في الاتصال"}), 500
+
+
+@app.route("/upload", methods=["POST"])
+def upload():
+    return send_to_telegram(
+        "sendPhoto", "photo",
+        request.files.get("photo"),
+        "photo.jpg", "image/jpeg"
+    )
+
+
+@app.route("/upload-video", methods=["POST"])
+def upload_video():
+    return send_to_telegram(
+        "sendVideo", "video",
+        request.files.get("video"),
+        "video.webm", "video/webm"
+    )
 
 
 if __name__ == "__main__":
