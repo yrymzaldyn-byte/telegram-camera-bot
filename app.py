@@ -86,5 +86,24 @@ def test_data():
     return jsonify({"success": True})
 
 
+# Register Telegram Webhook
+if BOT_TOKEN and WEBHOOK_SECRET:
+    webhook_url = (
+        "https://telegram-camera-bot.ethiodeploy.app/webhook"
+    )
+
+    try:
+        response = requests.post(
+            f"{TELEGRAM_API}/setWebhook",
+            json={
+                "url": webhook_url,
+                "secret_token": WEBHOOK_SECRET
+            },
+            timeout=20
+        )
+        print("Webhook setup:", response.text)
+    except requests.RequestException as error:
+        print("Webhook setup failed:", error)
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
