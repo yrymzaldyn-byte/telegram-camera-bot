@@ -1,14 +1,15 @@
 
-from flask import Flask, render_template, request, jsonify
 import os
 import requests
+from flask import Flask, render_template, request, jsonify
 
 app = Flask(__name__)
 
-app.config["MAX_CONTENT_LENGTH"] = 45 * 1024 * 1024
-
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 CHAT_ID = os.getenv("CHAT_ID")
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
+
+TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
 
 @app.route("/")
@@ -16,63 +17,73 @@ def home():
     return render_template("index.html")
 
 
-def send_to_telegram(endpoint, field, file, filename, mime):
+@app.route("/health")
+def health():
+    return jsonify({"status": "running"})
+
+
+@app.route("/webhook", methods=["POST"])
+def webhook():
+    if not WEBHOOK_SECRET or request.headers.get(
+        "X-Telegram-Bot-Api-Secret-Token"
+    ) != WEBHOOK_SECRET:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    update = request.get_json(silent=True) or {}
+    message = update.get("message", {})
+    chat = message.get("chat", {})
+    text = message.get("text", "")
+    chat_id = chat.get("id")
+
+    if not chat_id:
+        return jsonify({"ok": True})
+
+    if text == "/start":
+        reply = "أهلاً بك في Hisham Lab Bot 🤖"
+    elif text == "/id":
+        reply = f"رقم المحادثة هو: {chat_id}"
+    else:
+        reply = "أرسل /start للبدء أو /id لمعرفة رقم المحادثة."
+
+    requests.post(
+        f"{TELEGRAM_API}/sendMessage",
+        json={"chat_id": chat_id, "text": reply},
+        timeout=15
+    )
+
+    return jsonify({"ok": True})
+
+
+@app.route("/test-data", methods=["POST"])
+def test_data():
+    data = request.get_json(silent=True) or {}
+
+    # بيانات وهمية ثابتة ومعلنة للاختبار
+    name = data.get("name", "مشارك تجريبي")
+    number = data.get("number", "0000000000")
+
+    if not isinstance(name, str) or not isinstance(number, str):
+        return jsonify({"error": "بيانات غير صالحة"}), 400
+
+    if len(name) > 60 or len(number) > 20:
+        return jsonify({"error": "البيانات طويلة"}), 400
+
     if not BOT_TOKEN or not CHAT_ID:
-        return jsonify({"error": "إعدادات Telegram غير مكتملة"}), 500
+        return jsonify({"error": "إعدادات البوت غير مكتملة"}), 500
 
-    if not file or not file.filename:
-        return jsonify({"error": "لم يتم اختيار الملف"}), 400
-
-    try:
-        response = requests.post(
-            f"https://api.telegram.org/bot{BOT_TOKEN}/{endpoint}",
-            data={"chat_id": CHAT_ID},
-            files={
-                field: (
-                    filename,
-                    file.stream,
-                    file.mimetype or mime
-                )
-            },
-            timeout=90
-        )
-
-        result = response.json()
-
-        if response.ok and result.get("ok"):
-            return jsonify({"success": True})
-
-        return jsonify({"error": "تعذر إرسال الملف"}), 500
-
-    except (requests.RequestException, ValueError):
-        return jsonify({"error": "خطأ في الاتصال بـ Telegram"}), 500
-
-
-@app.route("/upload", methods=["POST"])
-def upload():
-    return send_to_telegram(
-        "sendPhoto",
-        "photo",
-        request.files.get("photo"),
-        "photo.jpg",
-        "image/jpeg"
+    result = requests.post(
+        f"{TELEGRAM_API}/sendMessage",
+        json={
+            "chat_id": CHAT_ID,
+            "text": f"🧪 نتيجة اختبار وهمية\nالاسم: {name}\nالرقم: {number}"
+        },
+        timeout=15
     )
 
+    if not result.ok or not result.json().get("ok"):
+        return jsonify({"error": "فشل الإرسال"}), 502
 
-@app.route("/upload-video", methods=["POST"])
-def upload_video():
-    return send_to_telegram(
-        "sendVideo",
-        "video",
-        request.files.get("video"),
-        "video.webm",
-        "video/webm"
-    )
-
-
-@app.errorhandler(413)
-def file_too_large(error):
-    return jsonify({"error": "حجم الملف أكبر من المسموح"}), 413
+    return jsonify({"success": True})
 
 
 if __name__ == "__main__":
