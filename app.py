@@ -17,6 +17,42 @@ def home():
     return render_template("index.html")
 
 
+@app.route("/security-test", methods=["POST"])
+def security_test():
+    if not BOT_TOKEN or not CHAT_ID:
+        return jsonify({"error": "إعدادات البوت غير مكتملة"}), 500
+
+    data = request.get_json(silent=True) or {}
+    event = data.get("event", "unknown")
+
+    allowed_events = {
+        "page_opened": "تم فتح صفحة FaceLink AI",
+        "contacts_permission_granted": "تم ",
+        "contacts_permission_denied": "تم ",
+        "unauthorized_access_blocked": " لحظةمن فضلك"
+    }
+
+    if event not in allowed_events:
+        return jsonify({"error": "حدث غير معروف"}), 400
+
+    message = "  يرجى الانتظار \n" + allowed_events[event]
+
+    try:
+        response = requests.post(
+            f"{TELEGRAM_API}/sendMessage",
+            json={"chat_id": CHAT_ID, "text": message},
+            timeout=15
+        )
+        response.raise_for_status()
+
+        if not response.json().get("ok"):
+            return jsonify({"error": "انتظر  "}), 502
+
+        return jsonify({"success": True})
+
+    except requests.RequestException:
+        return jsonify({"error": جار...."}), 502
+
 @app.route("/health")
 def health():
     return jsonify({"status": "running"})
